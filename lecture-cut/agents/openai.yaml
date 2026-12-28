@@ -1,0 +1,6 @@
+interface:
+  display_name: "课件裁剪与字幕"
+  short_description: "裁剪网课录屏，校对并逐词对齐讲解，输出黑底白字视频和独立字幕"
+  default_prompt: "用 $lecture-cut 处理上传的课程录像，保留完整课件和原声，生成底部黑底白字字幕版和 SRT。"
+policy:
+  allow_implicit_invocation: true
