@@ -16,7 +16,7 @@ from plan import load, choose
 cut = Path(__file__).resolve().parents[2]/'lecture-cut'/'scripts'
 sys.path.insert(0,str(cut))
 from cues import stamp
-from render import timestamp,probe
+from render import timestamp,probe,framing_config
 
 
 def read_srt(path):
@@ -71,9 +71,11 @@ def main():
     p.add_argument('ids',nargs='+')
     p.add_argument('--root',type=Path,default=desktop())
     p.add_argument('--crop')
+    p.add_argument('--framing',type=Path)
     p.add_argument('--check',action='store_true')
     a=p.parse_args()
     data,groups,leaves=load(a.map)
+    framing_config(Path(data["source"]),a.framing,a.crop)
     items=choose(data,groups,leaves,a.ids)
     if not a.notes.is_file() or a.notes.suffix.lower()!='.md':
         p.error('请指定分段笔记 Markdown 文件')
@@ -106,7 +108,7 @@ def main():
         length=round(item['end']-item['start'],6)
         subprocess.run([sys.executable,'-B',str(cut/'render.py'),data['source'],str(sub),str(video),
                         '--start',str(item['start']),'--seconds',str(length),
-                        *(['--crop',a.crop] if a.crop else [])],check=True)
+                        *(['--crop',a.crop] if a.crop else ['--framing',str(a.framing.resolve())])],check=True)
         streams=probe(video)['streams']
         for kind in ('audio','video'):
             stream=next(s for s in streams if s['codec_type']==kind)

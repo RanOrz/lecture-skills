@@ -124,7 +124,9 @@ def qwen_path(task):
 def ready(task):
     media()
     if task in ('plan','report'): return
-    if task in ('render','export'):
+    if task=='framing' or (task=='render' and '--crop' not in sys.argv):
+        options=[('vision',['pillow>=10,<14','opencv-python-headless>=4.10,<6','numpy>=1.26'],'import cv2,numpy; from PIL import ImageFont,ImageDraw')]
+    elif task in ('render','export'):
         options=[('render',['pillow>=10,<14'],'from PIL import ImageFont, ImageDraw; assert ImageFont.core.getfont')]
     else:
         options=[('whisper',['openai-whisper==20250625'],'import whisper,torch; from whisper.timing import find_alignment')]
@@ -149,7 +151,7 @@ def ready(task):
                     raise RuntimeError('运行环境不可用 '+task)
                 env=dict(os.environ,LECTURE_RESTART=task)
                 raise SystemExit(subprocess.call([str(py),'-B',*sys.argv],env=env))
-            if label=='render':
+            if label in ('render','vision'):
                 os.environ['LECTURE_FONT']=font_path()
             elif label in ('asr','align'):
                 os.environ['LECTURE_MODEL_DIR']=str(qwen_path(task))

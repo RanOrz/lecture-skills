@@ -20,11 +20,11 @@ def timestamp(value):
     h,m,s,ms = map(int,re.split('[:,.]',value))
     return ((h*60+m)*60+s)*1000+ms
 
-def strip(folder, srt, end):
+def strip(folder, srt, end, canvas=1280):
     from PIL import Image, ImageDraw, ImageFont
     from runtime import font_path
     font = ImageFont.truetype(font_path(),34)
-    blank = Image.new('RGBA',(1488,54))
+    blank = Image.new('RGBA',(canvas,54))
     blank.save(folder/'gap.png')
     events = {0:'gap.png'}
     previous = 0
@@ -42,11 +42,11 @@ def strip(folder, srt, end):
         previous = stop
         l,t,r,b = font.getbbox(text)
         width = (r-l+41)//2*2
-        if width > 1448 or b-t > 54:
+        if width > canvas-40 or b-t > 54:
             raise ValueError(f'请拆分过长的第 {i} 条字幕')
         im = blank.copy()
         draw = ImageDraw.Draw(im)
-        x = (1488-width)//2
+        x = (canvas-width)//2
         draw.rectangle((x,0,x+width-1,53),fill='black')
         draw.text((x+20-l,(54-b-t)//2),text,font=font,fill='white')
         events[start] = f'{i}.png'
@@ -69,6 +69,18 @@ def strip(folder, srt, end):
                 print('duration',(times[j+1]-ms)/1000,file=f)
     return manifest
 
+def framing_config(path,plan,crop):
+    if crop and plan:raise ValueError('请选择一套取景参数')
+    if plan:
+        cfg=json.loads(plan.read_text(encoding='utf8'))
+        if cfg['source']!=[str(path.resolve()),path.stat().st_size,path.stat().st_mtime_ns]:
+            raise ValueError('原片变化，请重新预览')
+        if cfg['mode'] not in ('fixed','dynamic'):raise ValueError('无效模式')
+        return cfg['mode'],tuple(cfg['box']),tuple(cfg['size'])
+    if not crop:raise ValueError('先运行 framing.py 并确认预览，再传 --framing 或 --crop')
+    return 'fixed',None if crop=='full' else tuple(map(int,crop.split(':'))),(1488,676)
+
+
 def main():
     p = argparse.ArgumentParser()
     for key in ('video','srt','output'):
@@ -76,6 +88,7 @@ def main():
     p.add_argument('--start',type=float,default=0)
     p.add_argument('--seconds',type=float)
     p.add_argument('--crop',help='width:height:x:y in displayed pixels, or full')
+    p.add_argument('--framing',type=Path)
     a = p.parse_args()
     meta = probe(a.video)
     video = next(s for s in meta['streams'] if s['codec_type']=='video')
@@ -83,14 +96,11 @@ def main():
     w,h = video['width'],video['height']
     if any(s.get('rotation',0)%180 for s in video.get('side_data_list',[])):
         w,h = h,w
-    if a.crop=='full' or (not a.crop and w*676==h*1488):
-        box = (w,h,0,0)
-    elif a.crop:
-        box = tuple(map(int,a.crop.split(':')))
-    elif w==2*h:
-        box = tuple(round(v*w/4320)*2 for v in (1488,676,148,246))
-    else:
-        p.error('请根据抽帧指定 --crop 宽:高:左:上 或 --crop full')
+    mode,box,(W,H)=framing_config(a.video,a.framing,a.crop)
+    if not all(type(n)==int and 320<=n<=8192 and n%2==0 for n in (W,H)):
+        p.error('无效输出尺寸')
+    if box is None:box=(w//2*2,h//2*2,0,0)
+    if any(type(v)!=int for v in box):p.error('无效取景参数')
     cw,ch,x,y = box
     if min(box)<0 or min(cw,ch)<2 or cw+x>w or ch+y>h or any(v%2 for v in box):
         p.error('裁剪框越界或坐标不是偶数')
@@ -103,20 +113,32 @@ def main():
         p.error('请指定有效时长和未占用的输出文件名')
     crop = ':'.join(map(str,box))
     print('crop',crop,flush=True)
-    graph = (f'[0:v:0]crop={crop},scale=1488:676:force_original_aspect_ratio=decrease:'
-             'force_divisible_by=2,pad=1488:676:(ow-iw)/2:(oh-ih)/2,setsar=1[main];'
-             '[main][1:v]overlay=0:H-h-10:eof_action=pass[v]')
     with tempfile.TemporaryDirectory() as tmp:
-        manifest = strip(Path(tmp),a.srt.read_text(encoding='utf-8-sig'),round(duration*1000))
-        sound = ['-c:a','copy'] if audio['codec_name']=='aac' and a.seconds is None and not a.start else ['-c:a','aac','-b:a','128k']
-        subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-nostdin','-n',
-            *(['-ss',str(a.start)] if a.start else []),'-i',str(a.video.resolve()),'-f','concat','-safe','0','-i',str(manifest),
-            '-filter_complex',graph,'-map','[v]','-map','0:a:0','-t',str(duration),
-            '-c:v','libx264','-preset','veryfast','-crf','15','-pix_fmt','yuv420p',
-            *sound,'-movflags','+faststart',str(a.output.resolve())],check=True)
+        manifest=strip(Path(tmp),a.srt.read_text(encoding='utf-8-sig'),round(duration*1000),W)
+        source=['-ss',str(a.start),'-i',str(a.video.resolve())]
+        cmd=['ffmpeg','-v','error','-nostdin','-n']
+        if mode=='dynamic':
+            from framing import stream,info
+            rate=info(a.video)[-1]
+            cmd+=['-f','rawvideo','-pixel_format','bgr24','-video_size',f'{W}x{H}',
+                  '-framerate',str(rate),'-i','pipe:0']
+            main='[0:v]setsar=1[main];'
+            audio_map='1:a:0'
+            sub=2
+        else:
+            main=(f'[0:v:0]crop={crop},scale={W}:{H}:force_original_aspect_ratio=decrease:'
+                  f'force_divisible_by=2,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:0xeeeeee,setsar=1[main];')
+            audio_map='0:a:0'
+            sub=1
+        graph=main+f'[main][{sub}:v]overlay=0:H-h-10:eof_action=pass[v]'
+        cmd+=source+['-f','concat','-safe','0','-i',str(manifest),'-filter_complex',graph,
+              '-map','[v]','-map',audio_map,'-t',str(duration),'-c:v','libx264','-preset','veryfast',
+              '-crf','15','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-movflags','+faststart',str(a.output.resolve())]
+        if mode=='dynamic':stream(a.video,a.start,duration,box,rate,(W,H),cmd)
+        else:subprocess.run(cmd,check=True)
     result = probe(a.output)
     streams = result['streams']
-    if not (any(s.get('width')==1488 and s.get('height')==676 for s in streams)
+    if not (any(s.get('width')==W and s.get('height')==H for s in streams)
             and any(s['codec_type']=='audio' for s in streams)
             and abs(float(result['format']['duration'])-duration)<0.25):
         raise RuntimeError('请复查输出尺寸、音轨和时长')

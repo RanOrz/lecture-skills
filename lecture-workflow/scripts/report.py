@@ -34,7 +34,7 @@ def main():
         if abs(position-data['duration'])>.5:
             raise ValueError('请核查音轨与片尾是否一致')
     lines=['# '+data.get('title',Path(data['source']).stem),'',data.get('overview',''),'',
-           '可回复章号、小节号、多个编号或“全部”。选“全部”会按章分别保存到桌面，如需一个视频请选“合并整片”。时间显示到秒，实际选段使用分段表中的精确时间。','',
+           '请结合取景对比图确认。回复编号默认接受所展示的取景，也可提出调整。可回复章号、小节号、多个编号或“全部”。选“全部”会按章分别保存到桌面，如需一个视频请选“合并整片”。时间显示到秒，实际选段使用分段表中的精确时间。','',
            '| 编号 | 章节 | 原片时间 | 内容 |','|---|---|---|---|']
     for g in groups.values():
         lines.append(f"| {g['id']} | {g['title']} | {span(g)} | {'、'.join(x['title'] for x in g['parts'])} |")

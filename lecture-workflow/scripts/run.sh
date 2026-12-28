@@ -3,7 +3,7 @@ set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=${LECTURE_HOME:-"$HOME/.lecture-skills"}
 if [ "${1:-}" != --uv-path ]; then
-  case "${1:-}" in listen.py|report.py|plan.py|export.py|align.py|render.py|transcribe.py|runtime.py) ;; *) exit 2 ;; esac
+  case "${1:-}" in listen.py|report.py|plan.py|export.py|align.py|render.py|transcribe.py|framing.py|runtime.py) ;; *) exit 2 ;; esac
   for py in python3 python; do
     if [ "$(uname -s)" = Darwin ] && [ "$(command -v "$py" || true)" = /usr/bin/python3 ] && ! xcode-select -p >/dev/null 2>&1; then continue; fi
     if command -v "$py" >/dev/null 2>&1 && "$py" -c 'import sys; assert sys.version_info >= (3,9)' 2>/dev/null; then
@@ -39,5 +39,5 @@ else
 fi
 export LECTURE_UV="$tool"
 if [ "${1:-}" = --uv-path ]; then echo "$tool"; exit 0; fi
-case "$1" in listen.py|report.py|plan.py|export.py|align.py|render.py|transcribe.py|runtime.py) script=$1; shift ;; *) exit 2 ;; esac
+case "$1" in listen.py|report.py|plan.py|export.py|align.py|render.py|transcribe.py|framing.py|runtime.py) script=$1; shift ;; *) exit 2 ;; esac
 exec "$tool" run --no-project --no-config --python 3.11 python -B "$here/$script" "$@"
