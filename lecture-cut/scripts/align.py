@@ -18,7 +18,10 @@ def main():
     parser.add_argument('blocks', type=Path)
     parser.add_argument('srt', type=Path)
     parser.add_argument('--language', default='Chinese')
+    parser.add_argument('--cache',type=Path)
     args = parser.parse_args()
+    from block_cache import cached
+    from types import SimpleNamespace
     cache = args.srt.with_suffix('.words.jsonl')
     if args.srt.exists() or cache.exists():
         parser.error('请选择新的字幕文件名，避免覆盖已有字幕或逐词记录')
@@ -50,10 +53,15 @@ def main():
             '-i',str(args.video.resolve()),'-t',str(end-start),'-map','0:a:0',
             '-ar','16000','-ac','1','-f','s16le','-'])
         samples = np.frombuffer(raw,dtype='<i2').astype('float32')/32768
-        if hasattr(model,'align_parts'):
-            words=model.align_parts(samples,parts,args.language)
-        else:
-            words = list(model.generate(audio=samples,text=' '.join(parts),language=args.language))
+        def infer():
+            if hasattr(model,'align_parts'):
+                result=model.align_parts(samples,parts,args.language)
+            else:
+                result=model.generate(audio=samples,text=' '.join(parts),language=args.language)
+            return [dict(text=w.text,word=getattr(w,'word',w.text),
+                         start_time=float(w.start_time),end_time=float(w.end_time)) for w in result]
+        data=cached(args.cache,__file__,raw,[args.language,parts],infer)
+        words=[SimpleNamespace(**row) for row in data]
         pos = 0
         for speech,text in zip(parts,display):
             tokens,_ = model.aligner_processor.encode_timestamp(speech,args.language)

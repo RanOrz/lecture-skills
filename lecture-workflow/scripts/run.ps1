@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $env:PYTHONUTF8 = '1'
-if ($args[0] -ne '--uv-path' -and $args[0] -in @('runtime.py','framing.py','listen.py','plan.py','report.py','export.py','align.py','render.py','transcribe.py')) {
+if ($args[0] -ne '--uv-path' -and $args[0] -in @('runtime.py','framing.py','pipeline.py','listen.py','plan.py','report.py','export.py','align.py','render.py','transcribe.py')) {
   foreach ($name in @('python.exe','python3.exe')) {
     $py = Get-Command $name -ErrorAction SilentlyContinue
     if ($py -and $py.Source -notlike '*WindowsApps*') {
@@ -34,7 +34,7 @@ if (Get-Command uv.exe -ErrorAction SilentlyContinue) {
 }
 $env:LECTURE_UV = $tool
 if ($args[0] -eq '--uv-path') { Write-Output $tool; exit 0 }
-if ($args[0] -notin @('runtime.py','framing.py','listen.py','plan.py','report.py','export.py','align.py','render.py','transcribe.py')) { throw 'Unknown script' }
+if ($args[0] -notin @('runtime.py','framing.py','pipeline.py','listen.py','plan.py','report.py','export.py','align.py','render.py','transcribe.py')) { throw 'Unknown script' }
 $script = Join-Path $PSScriptRoot $args[0]
 $rest = @($args | Select-Object -Skip 1)
 & $tool run --no-project --no-config --python 3.11 python -B $script @rest

@@ -18,6 +18,10 @@ class PortableAligner:
         self.aligner_processor=self
 
     def encode_timestamp(self,speech,language):
+        if not hasattr(self,'tokenizer'):
+            from whisper.tokenizer import get_tokenizer
+            self.tokenizer=get_tokenizer(True,num_languages=self.model.num_languages,
+                                        language=language.lower(),task='transcribe')
         return self.tokenizer.encode(' '+speech),None
 
     def align_parts(self,samples,parts,language):

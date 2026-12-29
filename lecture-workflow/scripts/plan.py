@@ -5,6 +5,7 @@ if __name__ == '__main__':
         from runtime import ready
         ready('plan')
 import argparse
+import math
 import json
 import subprocess
 from pathlib import Path
@@ -17,18 +18,24 @@ def load(path):
         raise ValueError('源文件已变更，请重新确认分段')
     duration=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',str(src)]))
     # Different ffprobe builds account for AAC padding differently.
-    if abs(data['duration']-duration)>.12:
+    if not math.isfinite(data['duration']) or abs(data['duration']-duration)>.12:
         raise ValueError('片长与分段表不一致')
     duration=data['duration']
     groups={}
     leaves=[]
+    numbers=set()
     for group in data['groups']:
         key=group['id']
         if key in groups or not key.isdigit() or not group['parts']:
             raise ValueError('章节编号重复、无效或缺少小节')
+        if int(key) in numbers or not group['title'].strip():
+            raise ValueError('章节编号冲突或缺少标题')
+        numbers.add(int(key))
         group['start']=group['parts'][0]['start']
         groups[key]=group
         for n,part in enumerate(group['parts'],1):
+            if not part['title'].strip():
+                raise ValueError('小节标题为空')
             part['id']=key+'.'+str(n)
             if not 0<=part['start']<duration or (leaves and leaves[-1]['start']>=part['start']):
                 raise ValueError('分段起点须递增且在视频内')
@@ -60,8 +67,15 @@ if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('map',type=Path)
     p.add_argument('ids',nargs='*')
+    p.add_argument('--framing',type=Path)
     args=p.parse_args()
     data,groups,leaves=load(args.map)
+    if args.framing:
+        sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'lecture-cut/scripts'))
+        from quality import review
+        from render import framing_config
+        print(framing_config(Path(data['source']),args.framing,None))
+        print('联合确认编号',review(args.framing,args.map))
     if args.ids:
         print(json.dumps(choose(data,groups,leaves,args.ids),ensure_ascii=False,indent=2))
     else:

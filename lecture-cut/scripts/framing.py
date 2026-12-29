@@ -6,9 +6,13 @@ from fractions import Fraction
 if __name__=='__main__':
     from runtime import ready
     ready('framing')
-import cv2
-import numpy as np
+import sys
+manual = __name__=='__main__' and '--fixed' in sys.argv and '--viewport' in sys.argv
+if not manual:
+    import cv2
+    import numpy as np
 from render import probe
+from quality import RULES, review
 
 def info(path):
     meta=probe(path)
@@ -101,7 +105,7 @@ def track(frames,fps,size):
 def stream(path,start,duration,box,rate,size,encoder):
     w,h,x,y=box
     cmd=['ffmpeg','-v','error','-nostdin','-ss',str(start),'-i',str(path.resolve()),'-t',str(duration),
-         '-vf',f'fps={rate},crop={w}:{h}:{x}:{y}','-pix_fmt','bgr24','-f','rawvideo','-']
+         '-vf',f'fps={rate},format=bgr24,crop={w}:{h}:{x}:{y}','-pix_fmt','bgr24','-f','rawvideo','-']
     with sp.Popen(cmd,stdout=sp.PIPE) as src, sp.Popen(encoder,stdin=sp.PIPE) as dst:
         try:
             frames=(np.frombuffer(buf,np.uint8).reshape(h,w,3) for buf in iter(lambda:src.stdout.read(w*h*3),b''))
@@ -118,14 +122,14 @@ def main():
     p.add_argument('--viewport',help='W:H:X:Y')
     p.add_argument('--times',type=float,nargs='+')
     p.add_argument('--fixed',action='store_true')
-    p.add_argument('--size',default='1280x720')
+    p.add_argument('--size',default=RULES['size'])
     a=p.parse_args()
     w,h,d,_=info(a.video)
     size=tuple(map(int,a.size.split('x')))
-    if len(size)!=2 or min(size)<320 or any(n%2 for n in size):p.error('需要偶数宽高')
+    if max(size)>8192 or len(size)!=2 or min(size)<320 or any(n%2 for n in size):p.error('需要偶数宽高')
     times=a.times or [d*q for q in (.012,.16,.32,.4,.55,.72,.9,.98)]
     if any(t<0 or t>=d for t in times):p.error('预览时间越界')
-    samples=[screen(frame(a.video,t)) for t in times]
+    samples=[None]*len(times) if manual else [screen(frame(a.video,t)) for t in times]
     box,stable=detect(samples,w,h)
     if a.viewport:box=tuple(map(int,a.viewport.split(':')))
     b,c,x,y=box
@@ -134,6 +138,21 @@ def main():
     a.folder.mkdir(parents=True,exist_ok=False)
     report=dict(source=identity(a.video),box=box,mode=mode,size=size,stable=stable,samples=[])
     for i,t in enumerate(times):
+        if manual:
+            from PIL import Image,ImageDraw,ImageOps
+            from io import BytesIO
+            raw=Image.open(BytesIO(sp.check_output(['ffmpeg','-v','error','-ss',str(t),
+                '-i',str(a.video.resolve()),'-frames:v','1','-f','image2pipe','-vcodec','png','-']))).convert('RGB')
+            rect=(x,y,x+b,y+c)
+            after=raw.crop(rect)
+            ImageDraw.Draw(raw).rectangle(rect,outline='lime',width=5)
+            pair=Image.new('RGB',(2*size[0],size[1]))
+            for j,img in enumerate((raw,after)):
+                pair.paste(ImageOps.pad(img,size,color='#eeeeee'),(j*size[0],0))
+            name=f'{i:02}-{t:.2f}.jpg'
+            pair.save(a.folder/name,quality=95)
+            report['samples'].append(dict(time=t,file=name,rect=(0,0,b,c),screen=None))
+            continue
         raw=frame(a.video,t)
         roi=raw[y:y+c,x:x+b].copy()
         rect=page(roi) if mode=='dynamic' else (0,0,b,c)
@@ -145,5 +164,6 @@ def main():
         cv2.imencode('.jpg',np.hstack([before,after]))[1].tofile(str(a.folder/name))
         report['samples'].append(dict(time=t,file=name,rect=rect,screen=samples[i]))
     (a.folder/'framing.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf8')
+    print('独立取景编号',review(a.folder/'framing.json'))
     print(mode,box,size,'请检查左右对比图及布局变化，等待用户选择')
 if __name__=='__main__':main()

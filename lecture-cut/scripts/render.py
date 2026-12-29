@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 import os
+from quality import RULES, verify, audit, inspect_frames
 
 def probe(path):
     return json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams',
@@ -23,7 +24,7 @@ def timestamp(value):
 def strip(folder, srt, end, canvas=1280):
     from PIL import Image, ImageDraw, ImageFont
     from runtime import font_path
-    font = ImageFont.truetype(font_path(),34)
+    font = ImageFont.truetype(font_path(),RULES['font_px'])
     blank = Image.new('RGBA',(canvas,54))
     blank.save(folder/'gap.png')
     events = {0:'gap.png'}
@@ -33,8 +34,8 @@ def strip(folder, srt, end, canvas=1280):
         if lines and lines[0].isdigit():
             lines.pop(0)
         start,stop = map(timestamp,lines[0].split('-->'))
-        if start >= end:
-            continue
+        if start >= end or stop > end+1:
+            raise ValueError(f'第 {i} 条字幕超出成片范围，请先裁切字幕时间轴')
         stop = min(stop,end)
         text = ' '.join(lines[1:]).strip()
         if start < previous or stop <= start or not text:
@@ -89,7 +90,12 @@ def main():
     p.add_argument('--seconds',type=float)
     p.add_argument('--crop',help='width:height:x:y in displayed pixels, or full')
     p.add_argument('--framing',type=Path)
+    p.add_argument('--confirmed')
     a = p.parse_args()
+    if a.framing:
+        verify(a.framing,a.confirmed)
+    elif a.crop and a.confirmed != a.crop:
+        p.error('旧版固定模式需用 --confirmed 重复确认裁剪值')
     meta = probe(a.video)
     video = next(s for s in meta['streams'] if s['codec_type']=='video')
     audio = next(s for s in meta['streams'] if s['codec_type']=='audio')
@@ -113,7 +119,8 @@ def main():
         p.error('请指定有效时长和未占用的输出文件名')
     crop = ':'.join(map(str,box))
     print('crop',crop,flush=True)
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(dir=a.output.resolve().parent) as tmp:
+        staged=Path(tmp)/'output.mp4'
         manifest=strip(Path(tmp),a.srt.read_text(encoding='utf-8-sig'),round(duration*1000),W)
         source=['-ss',str(a.start),'-i',str(a.video.resolve())]
         cmd=['ffmpeg','-v','error','-nostdin','-n']
@@ -130,19 +137,20 @@ def main():
                   f'force_divisible_by=2,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:0xeeeeee,setsar=1[main];')
             audio_map='0:a:0'
             sub=1
-        graph=main+f'[main][{sub}:v]overlay=0:H-h-10:eof_action=pass[v]'
+        graph=main+f'[main][{sub}:v]overlay=0:H-h-{RULES["bottom_px"]}:eof_action=pass[v]'
         cmd+=source+['-f','concat','-safe','0','-i',str(manifest),'-filter_complex',graph,
               '-map','[v]','-map',audio_map,'-t',str(duration),'-c:v','libx264','-preset','veryfast',
-              '-crf','15','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-movflags','+faststart',str(a.output.resolve())]
+              '-crf','15','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-movflags','+faststart',str(staged)]
         if mode=='dynamic':stream(a.video,a.start,duration,box,rate,(W,H),cmd)
         else:subprocess.run(cmd,check=True)
-    result = probe(a.output)
-    streams = result['streams']
-    if not (any(s.get('width')==W and s.get('height')==H for s in streams)
-            and any(s['codec_type']=='audio' for s in streams)
-            and abs(float(result['format']['duration'])-duration)<0.25):
-        raise RuntimeError('请复查输出尺寸、音轨和时长')
-    print(a.output,result['format']['duration'])
+        lengths=audit(probe(staged),(W,H),duration)
+        warnings=inspect_frames(staged,duration)
+        if a.framing:
+            verify(a.framing,a.confirmed)
+        if a.output.exists():
+            raise FileExistsError(a.output)
+        staged.rename(a.output)
+    print(a.output,lengths,'抽帧复核',json.dumps(warnings,ensure_ascii=False))
 
 if __name__=='__main__':
     main()

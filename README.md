@@ -2,7 +2,17 @@
 
 把网课或会议录屏整理成按章播放的课程视频。Codex 先转写讲课内容，把带时间码的章节目录和裁剪前后对比图一起发给你。你确认范围和取景后，它再裁掉会议界面、校对字幕，导出视频和可编辑的字幕文件。
 
-**[下载完整安装包](https://github.com/RanOrz/lecture-skills/releases/latest/download/lecture-skills.zip)** · [安装](#安装) · [使用方法](#使用方法) · [运行环境](#运行环境)
+**[下载 v1.2.0-rc2 安装包](https://github.com/RanOrz/lecture-skills/releases/download/v1.2.0-rc2/lecture-skills.zip)** · [安装](#安装) · [使用方法](#使用方法) · [运行环境](#运行环境)
+
+**v1.2.0-rc2 是预发布版。** 本版新增统一任务入口、语音分块缓存、章节断点恢复和质量报告。[查看发布记录](https://github.com/RanOrz/lecture-skills/releases/tag/v1.2.0-rc2) · [下载上一稳定版 v1.1.0](https://github.com/RanOrz/lecture-skills/releases/download/v1.1.0/lecture-skills.zip)
+
+## 三步开始
+
+1. 下载上方 ZIP，交给能执行本地脚本的 Codex，按下方[安装说明](#安装)同时安装两个技能。
+2. 附上视频或给出本地路径，发送「用 $lecture-workflow 处理这节课，先给我章节和裁剪对比图」。
+3. 检查画面和目录，回复「全部」或章节编号。默认在桌面按章生成 MP4、SRT、分段笔记和质量报告。
+
+首次使用需联网下载缺失的依赖和模型。安装包不含模型权重。使用已有字幕直接制作视频可跳过语音模型。
 
 ## 同一段课，处理前后
 
@@ -35,12 +45,14 @@
 
 ### 用 Codex 安装
 
-1. 下载 [lecture-skills.zip](https://github.com/RanOrz/lecture-skills/releases/latest/download/lecture-skills.zip)，将 ZIP 作为附件交给 Codex。
+1. 下载 [lecture-skills.zip](https://github.com/RanOrz/lecture-skills/releases/download/v1.2.0-rc2/lecture-skills.zip)，将 ZIP 作为附件交给 Codex。
 2. 发送下面这句话。
 
 > 请检查并安装附件里的 lecture-workflow 和 lecture-cut，把两个目录并排放在我的 Codex 个人技能目录里，然后检查运行环境。
 
-3. 若当前会话没有识别到新技能，打开新会话再调用。
+3. 若当前会话没有识别到新技能，打开新会话再调用。可发送「检查 lecture-workflow 和 lecture-cut 是否已安装，确认可以运行 pipeline.py --help，先不要处理视频」。
+
+升级时请先完成旧任务，备份自行改动的文件，再用同一版本替换两个技能目录。旧版任务没有新版的状态记录，无法直接断点恢复。
 
 ### 手动安装
 
@@ -80,7 +92,7 @@ skills/
 | `2.3` | 只导出第 2 章的第 3 个小节 |
 | `合并整片` | 全部内容保存在同一个视频中 |
 
-结果默认放在桌面的 **源文件名-课程成片** 文件夹。每章都有烧录字幕的 MP4 和一份从本章起点计时的 UTF-8 SRT，另附 Markdown 分段笔记。重名时新建带版本号的目录。
+结果默认放在桌面的 **源文件名-课程成片** 文件夹。每章都有烧录字幕的 MP4 和一份从本章起点计时的 UTF-8 SRT，另附 Markdown 分段笔记和质量报告。重名时新建带版本号的目录。
 
 ```text
 听力第一讲-课程成片/
@@ -88,10 +100,17 @@ skills/
 ├── 00-开场.srt
 ├── 01-基本规则.mp4
 ├── 01-基本规则.srt
-└── 分段笔记.md
+├── 分段笔记.md
+└── quality.json
 ```
 
-### 自动识别与动态裁剪 · v1.1.0
+### 中断后继续
+
+保留原片和任务目录。在原会话里发送「查看上次 lecture-workflow 任务的进度，修复失败原因后从断点继续」。换了会话时，请同时提供包含 `state.json` 的原任务目录路径。
+
+程序会核验已完成的章节，复用有效的语音分块和成片缓存。中断的那一章会从章首重做。遇到尚未确认的章节或取景，助手会等待你的选择。完成后再次恢复只核对交付结果。缓存可能额外占用约一套成片的空间。
+
+### 自动识别与动态裁剪
 
 默认输出 **1280 × 720**。OpenCV 在原片多处采样，估计共享窗口和课件边界。Codex 查看原图与候选框，核对工具栏、会议侧栏和页脚。确认后，程序逐帧检测页面，平滑跟随平移和缩放，等比显示，必要时补浅灰边。
 
@@ -114,7 +133,7 @@ sh lecture-cut/scripts/run.sh framing.py "课程.mp4" preview
 sh lecture-cut/scripts/run.sh framing.py "课程.mp4" fixed-preview --fixed --viewport 1488:676:148:246 --size 1488x676
 ```
 
-第二条只适用于与旧示例相同的录屏。坐标顺序为宽、高、左、上。查看生成的 JPG，左图绿框标记保留范围，右图展示效果。确认后将对应的 `--framing preview/framing.json` 传给导出脚本。预览含原始会议信息，请勿直接公开分享。
+第二条只适用于与旧示例相同的录屏。坐标顺序为宽、高、左、上。查看生成的 JPG，左图绿框标记保留范围，右图展示效果。独立剪辑确认后，向 render.py 传入 `--framing preview/framing.json --confirmed "$ID"`，ID 取自本次展示的独立取景编号。预览含原始会议信息，请勿直接公开分享。
 
 </details>
 
@@ -160,3 +179,36 @@ sh lecture-workflow/scripts/run.sh runtime.py check
 - **首次下载失败**。核对网络、磁盘空间、下载来源和用户目录权限。修复后重试同一任务。工具默认放在 `~/.lecture-skills`，可用 `LECTURE_HOME` 更改。
 - **Metal 不可用或内存有限**。设置 `LECTURE_BACKEND=whisper` 切换到 CPU。可为识别和对齐设置 `LECTURE_WHISPER=small`，较小模型可能降低识别准确度。
 - **发布课程前**。建议复核专有名词、数字、英文例句、各章首尾和隐私信息。独立 SRT 可用于后续修改，修改后需重新渲染才会更新视频中的字幕。
+
+## 质量检查和命令行用法
+
+- 先用 framing.py 生成预览。独立剪辑采用它打印的独立取景编号。分章任务由 pipeline.py 调用预览与校验，采用联合确认编号。用户仍只需回复“全部”或章节号。
+- 编号关联取景配置、预览图片、裁剪与验收代码、质量配置，联合编号还关联章节表。它用于发现文件变化，不能证明真人已确认。原片通过路径、大小和修改时间核对。修改方案须重新预览。
+- 批量导出先检查每章字幕的切点、宽度和时间轴。全部通过才开始编码。若有一章失败，整批不交付，可修复后恢复。预览、笔记及校对稿保留在原工作目录。
+- 每章检查音视频轨道、尺寸及时间差（默认 0.2 秒），抽查三帧是否疑似有灰边。灰边提示不阻断导出。仍需人工检查板书遮挡、隐私、语义和口型同步。
+- 成片目录内 quality.json 记录每章时间、抽帧警告、文件校验值及部分运行环境。它是成功批次的验收报告。失败详情见终端。
+- 默认参数见 lecture-cut/scripts/quality.json。图像环境使用 Python 3.11 自动安装时固定 Pillow 12.3.0、OpenCV Headless 5.1.0.95 和 NumPy 2.4.6。已有环境不匹配时可能新建隔离环境并下载依赖。系统字体、FFmpeg 和模型依赖仍可能因平台而异。无 OpenCV 时可用 --fixed --viewport 指定固定框。
+
+### 分章任务的统一入口和恢复
+
+可直接对助手说「用 lecture-workflow 处理视频」「查看上次任务进度」「继续上次任务」。下列是助手使用的命令。W 是 lecture-workflow/scripts 绝对路径，JOB 是新的任务目录绝对路径，VIDEO 是原片绝对路径。每条命令按阶段执行，章节整理、用户确认和字幕校对需要单独完成。Windows 用 run.ps1 启动。
+
+```sh
+sh "$W/run.sh" pipeline.py "$JOB" start "$VIDEO"
+# 助手根据音频识别.jsonl 编写 chapters.json，检查预览
+sh "$W/run.sh" pipeline.py "$JOB" review
+# 展示章节与预览后等用户选择，将该次联合编号赋给 ID
+sh "$W/run.sh" pipeline.py "$JOB" confirm "$ID" 全部
+# 助手准备语音校对.jsonl，运行对齐并检查校对.srt
+sh "$W/run.sh" pipeline.py "$JOB" align
+sh "$W/run.sh" pipeline.py "$JOB" export
+# 中断后使用原任务目录
+sh "$W/run.sh" pipeline.py "$JOB" status
+sh "$W/run.sh" pipeline.py "$JOB" resume
+```
+
+- start 支持 --asr 已有分块稿.jsonl、--language 和 --root。需要调整预览时使用 preview 加取景参数，再 review 并确认。已有准确的校对.srt 可跳过首次 align。
+- state.json 保存进度。resume 重试中断的阶段，遇到人工步骤会等待。语音处理仍会加载模型和读取音频，匹配的分块跳过推理。未完成的章节从章首重新编码，已完成章节先验证文件和参数。修改某章字幕只使相关章节缓存失效。原片变化需新建任务。
+- 完成后再次 resume 会复核交付报告和成片，不重复生成。任务目录保留语音、字幕、预览和视频缓存，可能额外占用约一套成片空间。妥善保护这些文件，确认交付且不再恢复后可清理独立任务目录，保留原片和成片。请勿并行运行同一个任务。
+
+在安装上述图像依赖的环境中，从仓库根目录执行 `python -B -m unittest discover -s tests` 运行回归测试。

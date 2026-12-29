@@ -55,7 +55,7 @@ def probe(py, code):
                           stderr=subprocess.DEVNULL).returncode==0
 
 def isolated(label, packages, test):
-    env=HOME/('v1-'+label)
+    env=HOME/(('rc12-' if label in ('vision','render') else 'v1-')+label)
     py=env/('Scripts/python.exe' if WIN else 'bin/python')
     if py.exists() and probe(py,test): return py
     HOME.mkdir(mode=0o700,parents=True,exist_ok=True)
@@ -124,9 +124,13 @@ def qwen_path(task):
 def ready(task):
     media()
     if task in ('plan','report'): return
-    if task=='framing' or (task=='render' and '--crop' not in sys.argv):
+    fixed = task=='framing' and '--fixed' in sys.argv and '--viewport' in sys.argv
+    if task in ('export','render') and '--framing' in sys.argv:
+        path=Path(sys.argv[sys.argv.index('--framing')+1])
+        fixed=json.loads(path.read_text(encoding='utf8'))['mode']=='fixed'
+    if task in ('framing','render','export') and not fixed and '--crop' not in sys.argv:
         options=[('vision',['pillow>=10,<14','opencv-python-headless>=4.10,<6','numpy>=1.26'],'import cv2,numpy; from PIL import ImageFont,ImageDraw')]
-    elif task in ('render','export'):
+    elif task in ('render','export','framing'):
         options=[('render',['pillow>=10,<14'],'from PIL import ImageFont, ImageDraw; assert ImageFont.core.getfont')]
     else:
         options=[('whisper',['openai-whisper==20250625'],'import whisper,torch; from whisper.timing import find_alignment')]
@@ -142,6 +146,12 @@ def ready(task):
             else:
                 options.insert(0,('align',['mlx-audio==0.6.13'],check+'from mlx_audio.stt.utils import load_model'))
     for label,packages,test in options:
+        if label in ('vision','render'):
+            pins={'pillow':'12.3.0','opencv-python-headless':'5.1.0.95','numpy':'2.4.6'}
+            names=['pillow'] if label=='render' else list(pins)
+            packages=[name+'=='+pins[name] for name in names]
+            test+='; from importlib.metadata import version; assert '+ ' and '.join(
+                f'version("{name}")=="{pins[name]}"' for name in names)
         try:
             py=sys.executable
             if not probe(py,test):
